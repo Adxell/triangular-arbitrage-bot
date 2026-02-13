@@ -1,0 +1,13 @@
+[project]
+name = "triangular-arbitrage-bot"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp==3.10.11",
+    "ccxt==4.4.26",
+    "orjson==3.10.12",
+    "python-dotenv==1.0.1",
+    "websockets==13.1",
+]
