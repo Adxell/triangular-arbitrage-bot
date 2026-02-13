@@ -1,9 +1,9 @@
 """
-triangle_finder.py - Descubrimiento de triángulos válidos de arbitraje.
+triangle_finder.py - Discovery of valid arbitrage triangles.
 
-Carga todos los pares de trading activos en Binance y construye
-los triángulos posibles que empiezan y terminan en la moneda base
-(ej. USDT -> A -> B -> USDT).
+Loads all active trading pairs on Binance and builds
+the possible triangles that start and end with the base currency
+(e.g. USDT -> A -> B -> USDT).
 """
 
 from __future__ import annotations
@@ -21,28 +21,26 @@ logger = logging.getLogger("arbitrage_bot.finder")
 
 
 async def load_markets(exchange: ccxt.binance) -> dict:
-    """Carga y retorna los mercados activos de Binance.
+    """Load and return the active Binance markets.
 
     Returns:
-        Diccionario de mercados indexado por símbolo.
+        Dictionary of markets indexed by symbol.
     """
     markets = await exchange.load_markets()
-    logger.info("Mercados cargados: %d pares totales", len(markets))
+    logger.info("Markets loaded: %d total pairs", len(markets))
     return markets
 
 
 def _build_currency_graph(markets: dict) -> dict[str, set[str]]:
-    """Construye un grafo de adyacencia moneda -> {monedas conectadas}.
+    """Build an adjacency graph: currency -> {connected currencies}.
 
-    Solo incluye pares spot activos con suficiente liquidez.
+    Only includes active spot pairs with sufficient liquidity.
     """
     graph: dict[str, set[str]] = defaultdict(set)
 
     for symbol, market in markets.items():
-        # Solo mercados spot activos
         if market.get("type") != "spot" or not market.get("active", False):
             continue
-        # Ignorar pares apalancados o de futuros
         if any(x in symbol for x in ("UP/", "DOWN/", "BULL/", "BEAR/")):
             continue
 
@@ -59,16 +57,14 @@ def _determine_leg(
     to_currency: str,
     markets: dict,
 ) -> TriangleLeg | None:
-    """Determina el TriangleLeg necesario para ir de una moneda a otra.
+    """Determine the TriangleLeg needed to go from one currency to another.
 
-    Si existe el par FROM/TO -> comprar (buy).
-    Si existe el par TO/FROM -> vender (sell).
+    If the pair FROM/TO exists -> buy.
+    If the pair TO/FROM exists -> sell.
 
     Returns:
-        TriangleLeg o None si no existe un par directo.
+        TriangleLeg or None if no direct pair exists.
     """
-    # Intentar par directo: to_currency es base, from_currency es quote
-    # Comprar to_currency con from_currency -> BUY to_currency/from_currency
     buy_symbol = f"{to_currency}/{from_currency}"
     if buy_symbol in markets and markets[buy_symbol].get("active", False):
         return TriangleLeg(
@@ -78,8 +74,6 @@ def _determine_leg(
             quote=from_currency,
         )
 
-    # Intentar par inverso: from_currency es base, to_currency es quote
-    # Vender from_currency por to_currency -> SELL from_currency/to_currency
     sell_symbol = f"{from_currency}/{to_currency}"
     if sell_symbol in markets and markets[sell_symbol].get("active", False):
         return TriangleLeg(
@@ -93,44 +87,44 @@ def _determine_leg(
 
 
 def find_triangles(markets: dict) -> list[Triangle]:
-    """Encuentra todos los triángulos válidos de arbitraje.
+    """Find all valid arbitrage triangles.
 
-    Busca caminos: BASE -> A -> B -> BASE donde existen los 3 pares
-    necesarios para completar el ciclo.
+    Searches for paths: BASE -> A -> B -> BASE where the 3 pairs
+    needed to complete the cycle exist.
 
     Args:
-        markets: Diccionario de mercados de Binance.
+        markets: Binance markets dictionary.
 
     Returns:
-        Lista de Triangle válidos, limitada a MAX_TRIANGLES.
+        List of valid Triangles, limited to MAX_TRIANGLES.
     """
     graph = _build_currency_graph(markets)
     base = BASE_CURRENCY
 
     if base not in graph:
-        logger.error("Moneda base %s no encontrada en los mercados", base)
+        logger.error("Base currency %s not found in markets", base)
         return []
 
-    # Monedas directamente conectadas a la base
+    # Currencies directly connected to the base
     base_neighbors = graph[base]
     triangles: list[Triangle] = []
     seen_combos: set[frozenset[str]] = set()
 
     for coin_a in base_neighbors:
         for coin_b in graph[coin_a]:
-            # Evitar ciclos triviales y duplicados
+            # Avoid trivial cycles and duplicates
             if coin_b == base or coin_b == coin_a:
                 continue
             if coin_b not in base_neighbors:
                 continue
 
-            # Evitar triángulos duplicados (A-B es lo mismo que B-A)
+            # Avoid duplicate triangles (A-B is the same as B-A)
             combo = frozenset((coin_a, coin_b))
             if combo in seen_combos:
                 continue
             seen_combos.add(combo)
 
-            # Intentar construir el triángulo: BASE -> A -> B -> BASE
+            # Try to build the triangle: BASE -> A -> B -> BASE
             leg1 = _determine_leg(base, coin_a, markets)
             leg2 = _determine_leg(coin_a, coin_b, markets)
             leg3 = _determine_leg(coin_b, base, markets)
@@ -146,7 +140,7 @@ def find_triangles(markets: dict) -> list[Triangle]:
                     )
                 )
 
-            # También intentar la dirección inversa: BASE -> B -> A -> BASE
+            # Also try the reverse direction: BASE -> B -> A -> BASE
             leg1_rev = _determine_leg(base, coin_b, markets)
             leg2_rev = _determine_leg(coin_b, coin_a, markets)
             leg3_rev = _determine_leg(coin_a, base, markets)
@@ -156,7 +150,7 @@ def find_triangles(markets: dict) -> list[Triangle]:
                 symbols_rev = frozenset(
                     (leg1_rev.symbol, leg2_rev.symbol, leg3_rev.symbol)
                 )
-                # Solo agregar si es un set de símbolos diferente
+                # Only add if it's a different set of symbols
                 if symbols_rev != (symbols if leg1 and leg2 and leg3 else frozenset()):
                     triangles.append(
                         Triangle(
@@ -166,22 +160,22 @@ def find_triangles(markets: dict) -> list[Triangle]:
                         )
                     )
 
-    # Limitar cantidad si está configurado
+    # Limit count if configured
     if MAX_TRIANGLES > 0 and len(triangles) > MAX_TRIANGLES:
         logger.info(
-            "Limitando de %d a %d triángulos (MAX_TRIANGLES)",
+            "Limiting from %d to %d triangles (MAX_TRIANGLES)",
             len(triangles),
             MAX_TRIANGLES,
         )
         triangles = triangles[:MAX_TRIANGLES]
 
     logger.info(
-        "Triángulos descubiertos: %d (moneda base: %s)",
+        "Triangles discovered: %d (base currency: %s)",
         len(triangles),
         base,
     )
 
-    # Log de muestra
+    # Sample log
     for tri in triangles[:5]:
         legs_desc = " -> ".join(
             f"{l.symbol}({'BUY' if l.side == TradeSide.BUY else 'SELL'})"
@@ -193,13 +187,13 @@ def find_triangles(markets: dict) -> list[Triangle]:
 
 
 def get_all_symbols(triangles: list[Triangle]) -> set[str]:
-    """Extrae todos los símbolos únicos de una lista de triángulos.
+    """Extract all unique symbols from a list of triangles.
 
-    Útil para saber a cuántos Order Books suscribirse.
+    Useful to know how many Order Books to subscribe to.
     """
     symbols: set[str] = set()
     for tri in triangles:
         for leg in tri.legs:
             symbols.add(leg.symbol)
-    logger.info("Símbolos únicos a monitorear: %d", len(symbols))
+    logger.info("Unique symbols to monitor: %d", len(symbols))
     return symbols

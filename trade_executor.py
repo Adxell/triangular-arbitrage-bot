@@ -1,9 +1,9 @@
 """
-trade_executor.py - Ejecución de órdenes de arbitraje en Binance.
+trade_executor.py - Arbitrage order execution on Binance.
 
-Maneja la ejecución secuencial de los 3 trades de un triángulo,
-incluyendo verificación de balance, colocación de órdenes de mercado,
-control de slippage y registro detallado de resultados.
+Handles the sequential execution of the 3 trades in a triangle,
+including balance verification, market order placement,
+slippage control, and detailed result logging.
 """
 
 from __future__ import annotations
@@ -34,19 +34,19 @@ trade_logger = logging.getLogger("arbitrage_bot.trades")
 
 
 class TradeExecutor:
-    """Ejecuta trades de arbitraje triangular en Binance.
+    """Executes triangular arbitrage trades on Binance.
 
-    Gestiona el ciclo completo de ejecución: verificación de balance,
-    colocación secuencial de 3 órdenes MARKET, tracking de slippage
-    y cooldown entre ejecuciones.
+    Manages the full execution cycle: balance verification,
+    sequential placement of 3 MARKET orders, slippage tracking,
+    and cooldown between executions.
 
     Attributes:
-        _exchange: Instancia de ccxt Binance.
-        _is_executing: Lock para evitar ejecuciones simultáneas.
-        _last_execution: Timestamp de la última ejecución.
-        _total_executions: Contador total de ejecuciones.
-        _total_profit: Ganancia acumulada.
-        _market_info: Cache de información de mercados (lot sizes, etc.).
+        _exchange: ccxt Binance instance.
+        _is_executing: Lock to prevent simultaneous executions.
+        _last_execution: Timestamp of the last execution.
+        _total_executions: Total execution counter.
+        _total_profit: Accumulated profit.
+        _market_info: Cache of market information (lot sizes, etc.).
     """
 
     def __init__(self, exchange: ccxt.binance):
@@ -58,16 +58,16 @@ class TradeExecutor:
         self._market_info: dict = {}
 
     async def initialize(self):
-        """Carga información de mercados necesaria para formatear órdenes."""
+        """Load market information needed to format orders."""
         markets = await self._exchange.load_markets()
         self._market_info = markets
-        logger.info("TradeExecutor inicializado con %d mercados", len(markets))
+        logger.info("TradeExecutor initialized with %d markets", len(markets))
 
     def _format_amount(self, symbol: str, amount: float) -> float:
-        """Ajusta la cantidad al step size permitido por Binance.
+        """Adjust the quantity to the step size allowed by Binance.
 
-        Binance requiere que las cantidades respeten el lot size
-        del mercado (ej. mínimo 0.001 ETH, step 0.001).
+        Binance requires quantities to respect the market lot size
+        (e.g. minimum 0.001 ETH, step 0.001).
         """
         market = self._market_info.get(symbol)
         if not market:
@@ -76,12 +76,12 @@ class TradeExecutor:
         precision = market.get("precision", {})
         amount_precision = precision.get("amount", 8)
 
-        # Truncar (no redondear) para evitar exceder el balance
+        # Truncate (don't round) to avoid exceeding balance
         factor = 10 ** amount_precision
         return int(amount * factor) / factor
 
     def _format_price(self, symbol: str, price: float) -> float:
-        """Ajusta el precio a la precisión del mercado."""
+        """Adjust the price to market precision."""
         market = self._market_info.get(symbol)
         if not market:
             return price
@@ -95,14 +95,14 @@ class TradeExecutor:
     async def _check_balance(
         self, currency: str, required: float
     ) -> tuple[bool, float]:
-        """Verifica que hay balance suficiente para el trade.
+        """Verify there is sufficient balance for the trade.
 
         Args:
-            currency: Moneda a verificar (ej. "USDT").
-            required: Monto mínimo necesario.
+            currency: Currency to check (e.g. "USDT").
+            required: Minimum amount needed.
 
         Returns:
-            Tupla (tiene_suficiente, balance_actual).
+            Tuple (has_enough, actual_balance).
         """
         try:
             balance = await self._exchange.fetch_balance()
@@ -111,7 +111,7 @@ class TradeExecutor:
                 free = float(free)
             return free >= required, free
         except Exception as e:
-            logger.error("Error verificando balance de %s: %s", currency, e)
+            logger.error("Error checking %s balance: %s", currency, e)
             return False, 0.0
 
     async def _execute_single_order(
@@ -121,16 +121,16 @@ class TradeExecutor:
         amount: float,
         expected_price: float,
     ) -> TradeResult:
-        """Ejecuta una sola orden de mercado.
+        """Execute a single market order.
 
         Args:
-            symbol: Par de trading (formato CCXT).
-            side: BUY o SELL.
-            amount: Cantidad a operar.
-            expected_price: Precio esperado para cálculo de slippage.
+            symbol: Trading pair (CCXT format).
+            side: BUY or SELL.
+            amount: Quantity to trade.
+            expected_price: Expected price for slippage calculation.
 
         Returns:
-            TradeResult con el resultado de la ejecución.
+            TradeResult with the execution result.
         """
         result = TradeResult(
             symbol=symbol,
@@ -140,7 +140,7 @@ class TradeExecutor:
 
         formatted_amount = self._format_amount(symbol, amount)
         if formatted_amount <= 0:
-            result.error = f"Cantidad formateada es 0 (original: {amount})"
+            result.error = f"Formatted amount is 0 (original: {amount})"
             logger.error(result.error)
             return result
 
@@ -148,7 +148,7 @@ class TradeExecutor:
 
         try:
             logger.info(
-                "Ejecutando %s %s: %.8f @ ~%.8f",
+                "Executing %s %s: %.8f @ ~%.8f",
                 side.value.upper(),
                 symbol,
                 formatted_amount,
@@ -156,9 +156,9 @@ class TradeExecutor:
             )
 
             if side == TradeSide.BUY:
-                # Para BUY market en ccxt, `amount` es en base currency
-                # Pero nosotros tenemos quote currency, así que usamos
-                # createOrder con quoteOrderQty si es posible
+                # For BUY market in ccxt, `amount` is in base currency
+                # But we have quote currency, so we use
+                # createOrder with quoteOrderQty if possible
                 order = await self._exchange.create_order(
                     symbol=symbol,
                     type="market",
@@ -176,20 +176,20 @@ class TradeExecutor:
             elapsed_ms = (time.perf_counter() - start) * 1000
             result.latency_ms = elapsed_ms
 
-            # Parsear resultado
+            # Parse result
             result.order_id = str(order.get("id", ""))
             result.executed_price = float(order.get("average", 0) or 0)
             result.quantity = float(order.get("filled", 0) or 0)
             result.cost = float(order.get("cost", 0) or 0)
 
-            # Calcular fee
+            # Calculate fee
             fee_info = order.get("fee", {})
             if fee_info and fee_info.get("cost"):
                 result.fee = float(fee_info["cost"])
             else:
                 result.fee = result.cost * FEE_PCT
 
-            # Calcular slippage
+            # Calculate slippage
             if expected_price > 0 and result.executed_price > 0:
                 result.slippage_pct = abs(
                     result.executed_price - expected_price
@@ -198,8 +198,8 @@ class TradeExecutor:
             result.success = True
 
             trade_logger.info(
-                "✅ EJECUTADO %s %s: qty=%.8f price=%.8f cost=%.8f "
-                "fee=%.8f slippage=%.4f%% latencia=%.1fms order_id=%s",
+                "EXECUTED %s %s: qty=%.8f price=%.8f cost=%.8f "
+                "fee=%.8f slippage=%.4f%% latency=%.1fms order_id=%s",
                 side.value.upper(),
                 symbol,
                 result.quantity,
@@ -212,61 +212,61 @@ class TradeExecutor:
             )
 
         except ccxt.InsufficientFunds as e:
-            result.error = f"Saldo insuficiente: {e}"
+            result.error = f"Insufficient funds: {e}"
             result.latency_ms = (time.perf_counter() - start) * 1000
-            logger.error("❌ %s", result.error)
+            logger.error("%s", result.error)
 
         except ccxt.InvalidOrder as e:
-            result.error = f"Orden inválida: {e}"
+            result.error = f"Invalid order: {e}"
             result.latency_ms = (time.perf_counter() - start) * 1000
-            logger.error("❌ %s", result.error)
+            logger.error("%s", result.error)
 
         except ccxt.RateLimitExceeded as e:
-            result.error = f"Rate limit excedido: {e}"
+            result.error = f"Rate limit exceeded: {e}"
             result.latency_ms = (time.perf_counter() - start) * 1000
-            logger.error("❌ %s", result.error)
+            logger.error("%s", result.error)
 
         except ccxt.NetworkError as e:
-            result.error = f"Error de red: {e}"
+            result.error = f"Network error: {e}"
             result.latency_ms = (time.perf_counter() - start) * 1000
-            logger.error("❌ %s", result.error)
+            logger.error("%s", result.error)
 
         except Exception as e:
-            result.error = f"Error inesperado: {e}"
+            result.error = f"Unexpected error: {e}"
             result.latency_ms = (time.perf_counter() - start) * 1000
-            logger.error("❌ %s", result.error, exc_info=True)
+            logger.error("%s", result.error, exc_info=True)
 
         return result
 
     async def execute_arbitrage(
         self, opportunity: ArbitrageOpportunity
     ) -> Optional[ArbitrageExecution]:
-        """Ejecuta un ciclo completo de arbitraje triangular.
+        """Execute a full triangular arbitrage cycle.
 
-        Las 3 órdenes se ejecutan secuencialmente (no en paralelo)
-        porque cada trade depende del resultado del anterior.
+        The 3 orders are executed sequentially (not in parallel)
+        because each trade depends on the result of the previous one.
 
-        Si un trade falla, los trades restantes NO se ejecutan
-        (el usuario quedará con una posición parcial que deberá
-        resolver manualmente).
+        If a trade fails, the remaining trades are NOT executed
+        (the user will be left with a partial position that must
+        be resolved manually).
 
         Args:
-            opportunity: Oportunidad detectada con los precios calculados.
+            opportunity: Detected opportunity with calculated prices.
 
         Returns:
-            ArbitrageExecution con el resultado completo, o None si
-            no se pudo iniciar.
+            ArbitrageExecution with the complete result, or None if
+            it could not be started.
         """
-        # Guard: evitar ejecuciones simultáneas
+        # Guard: prevent simultaneous executions
         if self._is_executing:
-            logger.warning("Ya hay una ejecución en curso, ignorando")
+            logger.warning("An execution is already in progress, skipping")
             return None
 
-        # Guard: cooldown entre ejecuciones
+        # Guard: cooldown between executions
         elapsed = time.time() - self._last_execution
         if elapsed < EXECUTION_COOLDOWN:
             logger.debug(
-                "Cooldown activo (%.1fs restantes)",
+                "Cooldown active (%.1fs remaining)",
                 EXECUTION_COOLDOWN - elapsed,
             )
             return None
@@ -279,8 +279,8 @@ class TradeExecutor:
             triangle = opportunity.triangle
             legs = triangle.legs
 
-            # ----- Verificar balance inicial -----
-            # Determinar la moneda y monto necesario para el primer trade
+            # ----- Check initial balance -----
+            # Determine the currency and amount needed for the first trade
             first_leg = legs[0]
             if first_leg.side == TradeSide.BUY:
                 needed_currency = first_leg.quote
@@ -295,7 +295,7 @@ class TradeExecutor:
 
             if not has_balance:
                 logger.warning(
-                    "Balance insuficiente: necesita %.8f %s, tiene %.8f",
+                    "Insufficient balance: needs %.8f %s, has %.8f",
                     needed_amount,
                     needed_currency,
                     actual_balance,
@@ -303,15 +303,15 @@ class TradeExecutor:
                 return None
 
             logger.info(
-                "🚀 Ejecutando arbitraje: %s | Inversión: %.4f %s | "
-                "Ganancia esperada: %.4f%%",
+                "Executing arbitrage: %s | Investment: %.4f %s | "
+                "Expected profit: %.4f%%",
                 triangle.id,
                 opportunity.input_amount,
                 needed_currency,
                 opportunity.net_profit_pct,
             )
 
-            # ----- Ejecutar los 3 trades secuencialmente -----
+            # ----- Execute the 3 trades sequentially -----
             current_amount = opportunity.input_amount
 
             for i, (leg, expected_price) in enumerate(
@@ -325,13 +325,13 @@ class TradeExecutor:
                     current_amount,
                 )
 
-                # Determinar la cantidad a enviar en la orden
+                # Determine the amount to send in the order
                 if leg.side == TradeSide.BUY:
-                    # Para BUY, amount en ccxt es en base currency
-                    # Necesitamos convertir de quote a base
+                    # For BUY, amount in ccxt is in base currency
+                    # Need to convert from quote to base
                     order_amount = current_amount / expected_price
                 else:
-                    # Para SELL, amount es lo que tenemos en base
+                    # For SELL, amount is what we have in base
                     order_amount = current_amount
 
                 trade_result = await self._execute_single_order(
@@ -344,37 +344,37 @@ class TradeExecutor:
 
                 if not trade_result.success:
                     logger.error(
-                        "❌ Leg %d falló: %s. Abortando triángulo.",
+                        "Leg %d failed: %s. Aborting triangle.",
                         i + 1,
                         trade_result.error,
                     )
                     break
 
-                # Verificar slippage
+                # Check slippage
                 if trade_result.slippage_pct > MAX_SLIPPAGE_PCT:
                     logger.warning(
-                        "⚠️ Slippage alto en leg %d: %.4f%% > %.4f%%. "
-                        "Continuando pero con precaución.",
+                        "High slippage on leg %d: %.4f%% > %.4f%%. "
+                        "Continuing but with caution.",
                         i + 1,
                         trade_result.slippage_pct * 100,
                         MAX_SLIPPAGE_PCT * 100,
                     )
 
-                # Calcular monto para el siguiente leg
+                # Calculate amount for the next leg
                 if leg.side == TradeSide.BUY:
-                    # Compramos base, ahora tenemos base currency
+                    # Bought base, now we have base currency
                     current_amount = trade_result.quantity
                 else:
-                    # Vendimos base, ahora tenemos quote currency
+                    # Sold base, now we have quote currency
                     current_amount = trade_result.cost
 
-                # Restar fee del monto disponible
+                # Subtract fee from available amount
                 if trade_result.fee > 0:
-                    # El fee ya está descontado del resultado en la mayoría
-                    # de los casos, pero por seguridad:
+                    # The fee is already deducted from the result in most
+                    # cases, but for safety:
                     pass
 
-            # ----- Calcular resultados -----
+            # ----- Calculate results -----
             execution.total_latency_ms = (
                 time.perf_counter() - total_start
             ) * 1000
@@ -383,7 +383,7 @@ class TradeExecutor:
             execution.fully_executed = len(successful_trades) == 3
 
             if execution.fully_executed:
-                # Calcular ganancia real
+                # Calculate actual profit
                 final_amount = current_amount
                 execution.actual_profit_amount = (
                     final_amount - opportunity.input_amount
@@ -397,11 +397,11 @@ class TradeExecutor:
                 self._last_execution = time.time()
 
                 trade_logger.info(
-                    "🔺 ARBITRAJE COMPLETADO: %s | "
-                    "Inversión: %.4f | Final: %.4f | "
-                    "Ganancia: %.6f (%.4f%%) | "
-                    "Latencia total: %.1fms | "
-                    "Acumulado: %.6f en %d ejecuciones",
+                    "ARBITRAGE COMPLETED: %s | "
+                    "Investment: %.4f | Final: %.4f | "
+                    "Profit: %.6f (%.4f%%) | "
+                    "Total latency: %.1fms | "
+                    "Accumulated: %.6f in %d executions",
                     triangle.id,
                     opportunity.input_amount,
                     final_amount,
@@ -413,9 +413,9 @@ class TradeExecutor:
                 )
             else:
                 trade_logger.warning(
-                    "⚠️ ARBITRAJE INCOMPLETO: %s | "
-                    "%d/3 trades ejecutados | "
-                    "Latencia: %.1fms",
+                    "INCOMPLETE ARBITRAGE: %s | "
+                    "%d/3 trades executed | "
+                    "Latency: %.1fms",
                     triangle.id,
                     len(successful_trades),
                     execution.total_latency_ms,
@@ -425,7 +425,7 @@ class TradeExecutor:
 
         except Exception as e:
             logger.error(
-                "Error fatal en ejecución de arbitraje: %s",
+                "Fatal error in arbitrage execution: %s",
                 e,
                 exc_info=True,
             )
@@ -436,7 +436,7 @@ class TradeExecutor:
 
     @property
     def stats(self) -> dict:
-        """Retorna estadísticas del executor."""
+        """Return executor statistics."""
         return {
             "total_executions": self._total_executions,
             "total_profit": self._total_profit,

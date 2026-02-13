@@ -1,9 +1,9 @@
 """
-models.py - Dataclasses y tipos usados por todo el sistema.
+models.py - Dataclasses and types used throughout the system.
 
-Define las estructuras de datos para triángulos de arbitraje,
-snapshots de Order Book, oportunidades detectadas y resultados
-de ejecución.
+Defines the data structures for arbitrage triangles,
+Order Book snapshots, detected opportunities, and
+execution results.
 """
 
 from __future__ import annotations
@@ -15,20 +15,20 @@ from typing import Optional
 
 
 class TradeSide(str, Enum):
-    """Dirección de un trade dentro del triángulo."""
+    """Direction of a trade within the triangle."""
     BUY = "buy"
     SELL = "sell"
 
 
 @dataclass(frozen=True, slots=True)
 class TriangleLeg:
-    """Un paso (leg) dentro de un triángulo de arbitraje.
+    """A single step (leg) within an arbitrage triangle.
 
     Attributes:
-        symbol: Par de trading en Binance (ej. "ETHUSDT").
-        side: Si debemos comprar o vender este par.
-        base: Moneda base del par (ej. "ETH").
-        quote: Moneda cotizada del par (ej. "USDT").
+        symbol: Trading pair on Binance (e.g. "ETHUSDT").
+        side: Whether to buy or sell this pair.
+        base: Base currency of the pair (e.g. "ETH").
+        quote: Quote currency of the pair (e.g. "USDT").
     """
     symbol: str
     side: TradeSide
@@ -38,14 +38,14 @@ class TriangleLeg:
 
 @dataclass(frozen=True, slots=True)
 class Triangle:
-    """Triángulo completo de 3 pares para arbitraje.
+    """Complete 3-pair triangle for arbitrage.
 
-    Ejemplo: USDT -> ETH (comprar ETHUSDT) -> BTC (vender ETHBTC) -> USDT (vender BTCUSDT)
+    Example: USDT -> ETH (buy ETHUSDT) -> BTC (sell ETHBTC) -> USDT (sell BTCUSDT)
 
     Attributes:
-        id: Identificador legible (ej. "USDT>ETH>BTC>USDT").
-        legs: Tupla de exactamente 3 TriangleLeg.
-        symbols: Set de los 3 símbolos involucrados (para lookup rápido).
+        id: Human-readable identifier (e.g. "USDT>ETH>BTC>USDT").
+        legs: Tuple of exactly 3 TriangleLeg.
+        symbols: Set of the 3 symbols involved (for fast lookup).
     """
     id: str
     legs: tuple[TriangleLeg, TriangleLeg, TriangleLeg]
@@ -54,18 +54,18 @@ class Triangle:
 
 @dataclass(slots=True)
 class OrderBookSnapshot:
-    """Snapshot del libro de órdenes para un par.
+    """Snapshot of the order book for a pair.
 
-    Almacena el mejor bid y ask con sus cantidades
-    para cálculos de arbitraje.
+    Stores the best bid and ask with their quantities
+    for arbitrage calculations.
 
     Attributes:
-        symbol: Par de trading.
-        best_bid: Mejor precio de compra (lo que alguien paga).
-        best_bid_qty: Cantidad disponible al mejor bid.
-        best_ask: Mejor precio de venta (lo que alguien pide).
-        best_ask_qty: Cantidad disponible al mejor ask.
-        timestamp: Momento de la última actualización (monotónico).
+        symbol: Trading pair.
+        best_bid: Best buy price (what someone is willing to pay).
+        best_bid_qty: Quantity available at the best bid.
+        best_ask: Best sell price (what someone is asking for).
+        best_ask_qty: Quantity available at the best ask.
+        timestamp: Time of last update (monotonic).
     """
     symbol: str
     best_bid: float = 0.0
@@ -76,7 +76,7 @@ class OrderBookSnapshot:
 
     @property
     def is_valid(self) -> bool:
-        """Verifica que el snapshot tiene datos utilizables."""
+        """Check that the snapshot has usable data."""
         return (
             self.best_bid > 0
             and self.best_ask > 0
@@ -87,7 +87,7 @@ class OrderBookSnapshot:
 
     @property
     def spread_pct(self) -> float:
-        """Spread del par como porcentaje."""
+        """Spread of the pair as a percentage."""
         if self.best_bid <= 0:
             return float("inf")
         return (self.best_ask - self.best_bid) / self.best_bid
@@ -95,17 +95,17 @@ class OrderBookSnapshot:
 
 @dataclass(slots=True)
 class ArbitrageOpportunity:
-    """Oportunidad de arbitraje detectada.
+    """Detected arbitrage opportunity.
 
     Attributes:
-        triangle: El triángulo involucrado.
-        gross_profit_pct: Ganancia bruta antes de comisiones (%).
-        net_profit_pct: Ganancia neta después de comisiones (%).
-        expected_profit_amount: Ganancia esperada en moneda base.
-        input_amount: Monto inicial en moneda base.
-        intermediate_amounts: Montos esperados en cada paso.
-        prices_used: Precios bid/ask usados para el cálculo.
-        detected_at: Timestamp de detección.
+        triangle: The triangle involved.
+        gross_profit_pct: Gross profit before fees (%).
+        net_profit_pct: Net profit after fees (%).
+        expected_profit_amount: Expected profit in base currency.
+        input_amount: Initial amount in base currency.
+        intermediate_amounts: Expected amounts at each step.
+        prices_used: Bid/ask prices used for calculation.
+        detected_at: Detection timestamp.
     """
     triangle: Triangle
     gross_profit_pct: float
@@ -119,21 +119,21 @@ class ArbitrageOpportunity:
 
 @dataclass(slots=True)
 class TradeResult:
-    """Resultado de la ejecución de un leg del triángulo.
+    """Result of executing a single triangle leg.
 
     Attributes:
-        symbol: Par ejecutado.
-        side: Compra o venta.
-        expected_price: Precio esperado al momento de la señal.
-        executed_price: Precio real de ejecución.
-        quantity: Cantidad ejecutada.
-        cost: Costo total (precio × cantidad).
-        fee: Comisión pagada.
-        slippage_pct: Slippage real vs. esperado.
-        order_id: ID de la orden en Binance.
-        latency_ms: Tiempo de ejecución en milisegundos.
-        success: Si la orden se ejecutó correctamente.
-        error: Mensaje de error si falló.
+        symbol: Executed pair.
+        side: Buy or sell.
+        expected_price: Expected price at signal time.
+        executed_price: Actual execution price.
+        quantity: Executed quantity.
+        cost: Total cost (price x quantity).
+        fee: Fee paid.
+        slippage_pct: Actual slippage vs. expected.
+        order_id: Order ID on Binance.
+        latency_ms: Execution time in milliseconds.
+        success: Whether the order executed successfully.
+        error: Error message if failed.
     """
     symbol: str
     side: TradeSide
@@ -151,15 +151,15 @@ class TradeResult:
 
 @dataclass(slots=True)
 class ArbitrageExecution:
-    """Resultado completo de la ejecución de un triángulo.
+    """Complete result of a triangle execution.
 
     Attributes:
-        opportunity: La oportunidad que originó la ejecución.
-        trades: Resultados de los 3 trades.
-        total_latency_ms: Latencia total de las 3 órdenes.
-        actual_profit_pct: Ganancia real obtenida.
-        actual_profit_amount: Ganancia real en moneda base.
-        fully_executed: Si los 3 trades se completaron.
+        opportunity: The opportunity that triggered the execution.
+        trades: Results of the 3 trades.
+        total_latency_ms: Total latency of all 3 orders.
+        actual_profit_pct: Actual profit obtained.
+        actual_profit_amount: Actual profit in base currency.
+        fully_executed: Whether all 3 trades completed.
     """
     opportunity: ArbitrageOpportunity
     trades: list[TradeResult] = field(default_factory=list)

@@ -1,8 +1,8 @@
 """
-config.py - Configuración centralizada del bot de arbitraje.
+config.py - Centralized configuration for the arbitrage bot.
 
-Lee todas las variables desde el archivo .env y las expone como
-constantes tipadas para el resto del sistema.
+Reads all variables from the .env file and exposes them as
+typed constants for the rest of the system.
 """
 
 import os
@@ -11,7 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 # ---------------------------------------------------------------------------
-# Cargar .env desde la raíz del proyecto
+# Load .env from the project root
 # ---------------------------------------------------------------------------
 _ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(_ENV_PATH)
@@ -47,16 +47,16 @@ BINANCE_API_SECRET: str = _env("BINANCE_API_SECRET")
 
 if not BINANCE_API_KEY or not BINANCE_API_SECRET:
     raise EnvironmentError(
-        "BINANCE_API_KEY y BINANCE_API_SECRET deben estar definidos en .env"
+        "BINANCE_API_KEY and BINANCE_API_SECRET must be defined in .env"
     )
 
 # ---------------------------------------------------------------------------
-# Entorno
+# Environment
 # ---------------------------------------------------------------------------
 USE_TESTNET: bool = _env_bool("USE_TESTNET", default=True)
 
 # ---------------------------------------------------------------------------
-# Parámetros del Bot
+# Bot Parameters
 # ---------------------------------------------------------------------------
 BASE_CURRENCY: str = _env("BASE_CURRENCY", "USDT")
 TRADE_AMOUNT: float = _env_float("TRADE_AMOUNT_USDT", 100.0)
@@ -81,7 +81,7 @@ LOG_DIR.mkdir(exist_ok=True)
 
 
 def setup_logging() -> logging.Logger:
-    """Configura el logger raíz con salida a consola y archivo."""
+    """Configure the root logger with console and file output."""
     logger = logging.getLogger("arbitrage_bot")
     logger.setLevel(getattr(logging, LOG_LEVEL, logging.INFO))
 
@@ -90,17 +90,17 @@ def setup_logging() -> logging.Logger:
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
-    # Handler de consola
+    # Console handler
     ch = logging.StreamHandler()
     ch.setFormatter(fmt)
     logger.addHandler(ch)
 
-    # Handler de archivo
+    # File handler
     fh = logging.FileHandler(LOG_DIR / "arbitrage.log", encoding="utf-8")
     fh.setFormatter(fmt)
     logger.addHandler(fh)
 
-    # Archivo separado para trades ejecutados
+    # Separate file for executed trades
     th = logging.FileHandler(LOG_DIR / "trades.log", encoding="utf-8")
     th.setLevel(logging.INFO)
     th.setFormatter(fmt)

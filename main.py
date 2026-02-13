@@ -1,17 +1,17 @@
 """
-main.py - Punto de entrada y orquestador del bot de arbitraje triangular.
+main.py - Entry point and orchestrator for the triangular arbitrage bot.
 
-Flujo principal:
-1. Inicializar exchange (Binance Testnet o Producción)
-2. Descubrir triángulos válidos
-3. Iniciar streams de Order Book vía WebSocket
-4. Escanear oportunidades en cada actualización
-5. Ejecutar trades cuando se detecta oportunidad rentable
+Main flow:
+1. Initialize exchange (Binance Testnet or Production)
+2. Discover valid triangles
+3. Start Order Book streams via WebSocket
+4. Scan for opportunities on each update
+5. Execute trades when a profitable opportunity is detected
 
-Uso:
+Usage:
     python main.py
-    python main.py --dry-run       # Solo detectar, no ejecutar
-    python main.py --scan-only     # Solo mostrar triángulos encontrados
+    python main.py --dry-run       # Detect only, do not execute
+    python main.py --scan-only     # Only show discovered triangles
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ logger: logging.Logger = None  # type: ignore
 
 
 def create_exchange() -> ccxt.binance:
-    """Crea y configura la instancia de Binance (Testnet o Producción)."""
+    """Create and configure the Binance instance (Testnet or Production)."""
     options = {
         "apiKey": BINANCE_API_KEY,
         "secret": BINANCE_API_SECRET,
@@ -63,27 +63,27 @@ def create_exchange() -> ccxt.binance:
                 "private": "https://testnet.binance.vision/api",
             },
         }
-        # Alternativa: usar sandbox mode de ccxt
+        # Alternative: use ccxt sandbox mode
         options["sandbox"] = True
 
     exchange = ccxt.binance(options)
 
-    env_label = "🧪 TESTNET" if USE_TESTNET else "🔴 PRODUCCIÓN"
-    logger.info("Exchange creado: Binance %s", env_label)
+    env_label = "TESTNET" if USE_TESTNET else "PRODUCTION"
+    logger.info("Exchange created: Binance %s", env_label)
 
     return exchange
 
 
 async def scan_only_mode(exchange: ccxt.binance):
-    """Modo scan-only: muestra los triángulos encontrados y sale."""
-    logger.info("=== Modo SCAN ONLY ===")
+    """Scan-only mode: display discovered triangles and exit."""
+    logger.info("=== SCAN ONLY Mode ===")
 
     markets = await load_markets(exchange)
     triangles = find_triangles(markets)
 
     print(f"\n{'='*70}")
-    print(f"  Triángulos de arbitraje encontrados: {len(triangles)}")
-    print(f"  Moneda base: {BASE_CURRENCY}")
+    print(f"  Arbitrage triangles found: {len(triangles)}")
+    print(f"  Base currency: {BASE_CURRENCY}")
     print(f"{'='*70}\n")
 
     for i, tri in enumerate(triangles, 1):
@@ -95,21 +95,21 @@ async def scan_only_mode(exchange: ccxt.binance):
         print(f"       {legs_str}")
 
     symbols = get_all_symbols(triangles)
-    print(f"\n  Símbolos únicos: {len(symbols)}")
+    print(f"\n  Unique symbols: {len(symbols)}")
     print(f"{'='*70}\n")
 
 
 class ArbitrageBot:
-    """Orquestador principal del bot de arbitraje.
+    """Main orchestrator for the arbitrage bot.
 
-    Coordina todos los componentes: exchange, order books,
-    scanner de arbitraje y executor de trades.
+    Coordinates all components: exchange, order books,
+    arbitrage scanner, and trade executor.
     """
 
     def __init__(self, dry_run: bool = False):
         """
         Args:
-            dry_run: Si True, detecta pero no ejecuta trades.
+            dry_run: If True, detect but do not execute trades.
         """
         self._dry_run = dry_run
         self._exchange: ccxt.binance = None  # type: ignore
@@ -121,51 +121,51 @@ class ArbitrageBot:
         self._start_time: float = 0
 
     async def start(self):
-        """Inicia el bot completo."""
+        """Start the full bot."""
         self._start_time = time.time()
         self._running = True
 
         logger.info("=" * 60)
-        logger.info("  🔺 Bot de Arbitraje Triangular - Binance")
+        logger.info("  Triangular Arbitrage Bot - Binance")
         logger.info("=" * 60)
-        logger.info("  Entorno:         %s", "Testnet" if USE_TESTNET else "PRODUCCIÓN")
-        logger.info("  Moneda base:     %s", BASE_CURRENCY)
-        logger.info("  Monto por trade: %.2f %s", TRADE_AMOUNT, BASE_CURRENCY)
-        logger.info("  Fee por trade:   %.3f%%", FEE_PCT * 100)
+        logger.info("  Environment:     %s", "Testnet" if USE_TESTNET else "PRODUCTION")
+        logger.info("  Base currency:   %s", BASE_CURRENCY)
+        logger.info("  Amount per trade:%.2f %s", TRADE_AMOUNT, BASE_CURRENCY)
+        logger.info("  Fee per trade:   %.3f%%", FEE_PCT * 100)
         logger.info("  Min profit:      %.3f%%", MIN_PROFIT_PCT * 100)
-        logger.info("  Modo dry-run:    %s", "SÍ" if self._dry_run else "NO")
+        logger.info("  Dry-run mode:    %s", "YES" if self._dry_run else "NO")
         logger.info("=" * 60)
 
         try:
-            # 1. Crear exchange
+            # 1. Create exchange
             self._exchange = create_exchange()
 
-            # 2. Cargar mercados y encontrar triángulos
-            logger.info("Cargando mercados de Binance...")
+            # 2. Load markets and find triangles
+            logger.info("Loading Binance markets...")
             markets = await load_markets(self._exchange)
 
-            logger.info("Buscando triángulos de arbitraje...")
+            logger.info("Searching for arbitrage triangles...")
             triangles = find_triangles(markets)
 
             if not triangles:
                 logger.error(
-                    "No se encontraron triángulos válidos para %s",
+                    "No valid triangles found for %s",
                     BASE_CURRENCY,
                 )
                 return
 
-            # 3. Obtener símbolos únicos
+            # 3. Get unique symbols
             all_symbols = get_all_symbols(triangles)
 
-            # 4. Inicializar executor
+            # 4. Initialize executor
             self._executor = TradeExecutor(self._exchange)
             await self._executor.initialize()
 
-            # 5. Inicializar Order Book Manager
-            # El callback del scanner se conecta al OB manager
+            # 5. Initialize Order Book Manager
+            # The scanner callback is connected to the OB manager
             self._scanner = ArbitrageScanner(
                 triangles=triangles,
-                ob_manager=None,  # Se asigna después
+                ob_manager=None,  # Assigned afterwards
                 on_opportunity=self._on_opportunity,
             )
 
@@ -174,26 +174,26 @@ class ArbitrageBot:
                 on_update=self._scanner.on_book_update,
             )
 
-            # Ahora conectar el scanner al OB manager
+            # Now connect the scanner to the OB manager
             self._scanner._ob_manager = self._ob_manager
 
-            # 6. Iniciar streaming de Order Books
-            logger.info("Iniciando streams de Order Book...")
+            # 6. Start Order Book streaming
+            logger.info("Starting Order Book streams...")
             await self._ob_manager.start()
 
         except asyncio.CancelledError:
-            logger.info("Bot cancelado")
+            logger.info("Bot cancelled")
         except KeyboardInterrupt:
-            logger.info("Bot interrumpido por el usuario")
+            logger.info("Bot interrupted by user")
         except Exception as e:
-            logger.error("Error fatal: %s", e, exc_info=True)
+            logger.error("Fatal error: %s", e, exc_info=True)
         finally:
             await self.stop()
 
     async def stop(self):
-        """Detiene el bot limpiamente."""
+        """Stop the bot gracefully."""
         self._running = False
-        logger.info("Deteniendo bot...")
+        logger.info("Stopping bot...")
 
         if self._ob_manager:
             await self._ob_manager.stop()
@@ -205,32 +205,32 @@ class ArbitrageBot:
         stats = self._executor.stats if self._executor else {}
 
         logger.info("=" * 60)
-        logger.info("  📊 Resumen de sesión")
-        logger.info("  Tiempo activo:          %.1f minutos", elapsed / 60)
+        logger.info("  Session Summary")
+        logger.info("  Uptime:                 %.1f minutes", elapsed / 60)
         logger.info(
-            "  Oportunidades detectadas: %d", self._opportunities_detected
+            "  Opportunities detected: %d", self._opportunities_detected
         )
         logger.info(
-            "  Trades ejecutados:       %d", stats.get("total_executions", 0)
+            "  Trades executed:        %d", stats.get("total_executions", 0)
         )
         logger.info(
-            "  Ganancia acumulada:      %.6f %s",
+            "  Accumulated profit:     %.6f %s",
             stats.get("total_profit", 0),
             BASE_CURRENCY,
         )
         logger.info("=" * 60)
 
     async def _on_opportunity(self, opportunity: ArbitrageOpportunity):
-        """Callback cuando el scanner detecta una oportunidad.
+        """Callback when the scanner detects an opportunity.
 
-        En modo dry-run solo registra. En modo real, ejecuta.
+        In dry-run mode it only logs. In live mode, it executes.
         """
         self._opportunities_detected += 1
 
         if self._dry_run:
             logger.info(
-                "🏷️  [DRY RUN] Oportunidad #%d: %s | "
-                "Ganancia neta: %.4f%% (%.6f %s)",
+                "[DRY RUN] Opportunity #%d: %s | "
+                "Net profit: %.4f%% (%.6f %s)",
                 self._opportunities_detected,
                 opportunity.triangle.id,
                 opportunity.net_profit_pct,
@@ -239,9 +239,9 @@ class ArbitrageBot:
             )
             return
 
-        # Modo real: ejecutar
+        # Live mode: execute
         logger.info(
-            "💰 Intentando ejecutar oportunidad #%d: %s",
+            "Attempting to execute opportunity #%d: %s",
             self._opportunities_detected,
             opportunity.triangle.id,
         )
@@ -250,35 +250,35 @@ class ArbitrageBot:
 
         if execution and execution.fully_executed:
             logger.info(
-                "✅ Ejecución exitosa: ganancia real %.6f %s (%.4f%%)",
+                "Execution successful: actual profit %.6f %s (%.4f%%)",
                 execution.actual_profit_amount,
                 BASE_CURRENCY,
                 execution.actual_profit_pct,
             )
         elif execution:
-            logger.warning("⚠️ Ejecución parcial - revisar posiciones manualmente")
+            logger.warning("Partial execution - check positions manually")
 
 
 def parse_args() -> argparse.Namespace:
-    """Parsea argumentos de línea de comando."""
+    """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
-        description="Bot de Arbitraje Triangular para Binance",
+        description="Triangular Arbitrage Bot for Binance",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Detectar oportunidades sin ejecutar trades",
+        help="Detect opportunities without executing trades",
     )
     parser.add_argument(
         "--scan-only",
         action="store_true",
-        help="Solo mostrar triángulos encontrados y salir",
+        help="Only show discovered triangles and exit",
     )
     return parser.parse_args()
 
 
 async def main():
-    """Función principal async."""
+    """Main async function."""
     global logger
     logger = setup_logging()
 
@@ -294,18 +294,18 @@ async def main():
 
     bot = ArbitrageBot(dry_run=args.dry_run)
 
-    # Manejar señales de terminación
+    # Handle termination signals
     loop = asyncio.get_event_loop()
 
     def signal_handler():
-        logger.info("Señal de terminación recibida")
+        logger.info("Termination signal received")
         asyncio.ensure_future(bot.stop())
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             loop.add_signal_handler(sig, signal_handler)
         except NotImplementedError:
-            # Windows no soporta add_signal_handler
+            # Windows does not support add_signal_handler
             pass
 
     await bot.start()
@@ -315,5 +315,5 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\nBot detenido por el usuario.")
+        print("\nBot stopped by user.")
         sys.exit(0)

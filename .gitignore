@@ -10,3 +10,9 @@ wheels/
 .venv
 
 .env
+
+# Logs
+logs/
+
+# Docker
+docker-compose.override.yml

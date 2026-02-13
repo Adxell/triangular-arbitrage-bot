@@ -1,14 +1,14 @@
 """
-arbitrage_engine.py - Motor de cálculo de arbitraje triangular.
+arbitrage_engine.py - Triangular arbitrage calculation engine.
 
-Evalúa en tiempo real si un triángulo presenta una oportunidad
-rentable después de considerar comisiones, usando precios reales
-de bid/ask del Order Book (no el último precio cruzado).
+Evaluates in real time whether a triangle presents a profitable
+opportunity after considering fees, using actual bid/ask prices
+from the Order Book (not the last traded price).
 
-Lógica clave:
-- Para COMPRAR un par (BUY): usamos el precio ASK (lo que alguien pide)
-- Para VENDER un par (SELL): usamos el precio BID (lo que alguien ofrece)
-- Cada paso aplica la comisión de Binance (0.1% o 0.075% con BNB)
+Key logic:
+- To BUY a pair: we use the ASK price (what someone is asking)
+- To SELL a pair: we use the BID price (what someone is offering)
+- Each step applies the Binance fee (0.1% or 0.075% with BNB)
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ from orderbook_manager import OrderBookManager
 
 logger = logging.getLogger("arbitrage_bot.engine")
 
-# Fee multiplicador: lo que recibes después de pagar comisión
-# Si fee es 0.1% (0.001), recibes 99.9% (0.999) de cada trade
+# Fee multiplier: what you receive after paying the fee
+# If fee is 0.1% (0.001), you receive 99.9% (0.999) of each trade
 FEE_MULTIPLIER = 1.0 - FEE_PCT
 
 
@@ -38,13 +38,13 @@ def _get_price_for_leg(
     leg: TriangleLeg,
     book: OrderBookSnapshot,
 ) -> float:
-    """Obtiene el precio relevante para un leg según su dirección.
+    """Get the relevant price for a leg based on its direction.
 
-    - BUY: Usamos el ASK price (precio al que podemos comprar).
-    - SELL: Usamos el BID price (precio al que podemos vender).
+    - BUY: Use the ASK price (price at which we can buy).
+    - SELL: Use the BID price (price at which we can sell).
 
     Returns:
-        El precio a usar para el cálculo, o 0 si no es válido.
+        The price to use for calculation, or 0 if invalid.
     """
     if leg.side == TradeSide.BUY:
         return book.best_ask
@@ -57,30 +57,30 @@ def _simulate_leg(
     book: OrderBookSnapshot,
     amount_in: float,
 ) -> tuple[float, float]:
-    """Simula la ejecución de un leg y retorna el monto resultante.
+    """Simulate the execution of a leg and return the resulting amount.
 
-    Para BUY (ej. comprar ETH con USDT en ETHUSDT):
-        - Tenemos `amount_in` unidades de quote (USDT)
-        - Compramos a precio ASK
-        - Recibimos: (amount_in / ask_price) * fee_multiplier en base (ETH)
+    For BUY (e.g. buy ETH with USDT on ETHUSDT):
+        - We have `amount_in` units of quote (USDT)
+        - We buy at ASK price
+        - We receive: (amount_in / ask_price) * fee_multiplier in base (ETH)
 
-    Para SELL (ej. vender ETH por BTC en ETHBTC):
-        - Tenemos `amount_in` unidades de base (ETH)
-        - Vendemos a precio BID
-        - Recibimos: (amount_in * bid_price) * fee_multiplier en quote (BTC)
+    For SELL (e.g. sell ETH for BTC on ETHBTC):
+        - We have `amount_in` units of base (ETH)
+        - We sell at BID price
+        - We receive: (amount_in * bid_price) * fee_multiplier in quote (BTC)
 
     Returns:
-        Tupla (amount_out, price_used).
+        Tuple (amount_out, price_used).
     """
     price = _get_price_for_leg(leg, book)
     if price <= 0:
         return 0.0, 0.0
 
     if leg.side == TradeSide.BUY:
-        # Compramos base con quote
+        # Buy base with quote
         amount_out = (amount_in / price) * FEE_MULTIPLIER
     else:
-        # Vendemos base por quote
+        # Sell base for quote
         amount_out = (amount_in * price) * FEE_MULTIPLIER
 
     return amount_out, price
@@ -91,32 +91,32 @@ def evaluate_triangle(
     ob_manager: OrderBookManager,
     input_amount: Optional[float] = None,
 ) -> Optional[ArbitrageOpportunity]:
-    """Evalúa si un triángulo tiene una oportunidad de arbitraje rentable.
+    """Evaluate whether a triangle has a profitable arbitrage opportunity.
 
-    Simula el recorrido completo:
+    Simulates the full path:
     1. BASE -> Coin A (leg 1)
     2. Coin A -> Coin B (leg 2)
     3. Coin B -> BASE (leg 3)
 
-    Calcula la ganancia neta después de 3 comisiones y compara
-    contra MIN_PROFIT_PCT.
+    Calculates net profit after 3 fees and compares
+    against MIN_PROFIT_PCT.
 
     Args:
-        triangle: Triángulo a evaluar.
-        ob_manager: Manager con los Order Books actuales.
-        input_amount: Monto inicial (default: TRADE_AMOUNT de config).
+        triangle: Triangle to evaluate.
+        ob_manager: Manager with current Order Books.
+        input_amount: Initial amount (default: TRADE_AMOUNT from config).
 
     Returns:
-        ArbitrageOpportunity si es rentable, None si no.
+        ArbitrageOpportunity if profitable, None otherwise.
     """
     if input_amount is None:
         input_amount = TRADE_AMOUNT
 
-    # Verificar que todos los books están disponibles y válidos
+    # Verify all books are available and valid
     if not ob_manager.has_valid_books(triangle.symbols):
         return None
 
-    # Simular los 3 legs
+    # Simulate the 3 legs
     amounts: list[float] = []
     prices: list[float] = []
     current_amount = input_amount
@@ -134,24 +134,24 @@ def evaluate_triangle(
         prices.append(price_used)
         current_amount = amount_out
 
-    # El monto final debería estar de vuelta en la moneda base
+    # The final amount should be back in the base currency
     final_amount = current_amount
 
-    # Cálculo de ganancias
+    # Profit calculation
     gross_return = final_amount / input_amount
-    # La ganancia bruta es el retorno sin considerar que ya descontamos fees
-    # en _simulate_leg, así que recalculamos:
+    # Gross profit is the return without considering that we already deducted fees
+    # in _simulate_leg, so we recalculate:
     gross_profit_pct = (gross_return / (FEE_MULTIPLIER ** 3) - 1.0)
-    net_profit_pct = gross_return - 1.0  # Ya incluye los 3 fees
+    net_profit_pct = gross_return - 1.0  # Already includes all 3 fees
     profit_amount = final_amount - input_amount
 
-    # Solo retornar si es rentable
+    # Only return if profitable
     if net_profit_pct < MIN_PROFIT_PCT:
         return None
 
     opportunity = ArbitrageOpportunity(
         triangle=triangle,
-        gross_profit_pct=gross_profit_pct * 100,  # como porcentaje
+        gross_profit_pct=gross_profit_pct * 100,  # as percentage
         net_profit_pct=net_profit_pct * 100,
         expected_profit_amount=profit_amount,
         input_amount=input_amount,
@@ -161,8 +161,8 @@ def evaluate_triangle(
     )
 
     logger.info(
-        "🔺 OPORTUNIDAD: %s | Neto: %.4f%% | Ganancia: %.6f %s | "
-        "Precios: [%.8f, %.8f, %.8f]",
+        "OPPORTUNITY: %s | Net: %.4f%% | Profit: %.6f %s | "
+        "Prices: [%.8f, %.8f, %.8f]",
         triangle.id,
         opportunity.net_profit_pct,
         opportunity.expected_profit_amount,
@@ -175,18 +175,18 @@ def evaluate_triangle(
 
 
 class ArbitrageScanner:
-    """Escáner continuo de oportunidades de arbitraje.
+    """Continuous scanner for arbitrage opportunities.
 
-    Mantiene un índice invertido de símbolo -> triángulos para
-    que cuando se actualice un Order Book, solo se re-evalúen
-    los triángulos que incluyen ese símbolo.
+    Maintains an inverted index of symbol -> triangles so that
+    when an Order Book updates, only the triangles that include
+    that symbol are re-evaluated.
 
     Attributes:
-        _triangles: Lista de todos los triángulos.
-        _symbol_to_triangles: Índice invertido para lookup rápido.
-        _ob_manager: Referencia al OrderBookManager.
-        _on_opportunity: Callback cuando se detecta oportunidad.
-        _eval_count: Contador de evaluaciones para stats.
+        _triangles: List of all triangles.
+        _symbol_to_triangles: Inverted index for fast lookup.
+        _ob_manager: Reference to the OrderBookManager.
+        _on_opportunity: Callback when an opportunity is detected.
+        _eval_count: Evaluation counter for stats.
     """
 
     def __init__(
@@ -202,7 +202,7 @@ class ArbitrageScanner:
         self._opportunity_count = 0
         self._last_stats = time.monotonic()
 
-        # Construir índice invertido: símbolo -> [triángulos que lo usan]
+        # Build inverted index: symbol -> [triangles that use it]
         self._symbol_to_triangles: dict[str, list[Triangle]] = {}
         for tri in triangles:
             for leg in tri.legs:
@@ -212,18 +212,18 @@ class ArbitrageScanner:
 
         unique_symbols = len(self._symbol_to_triangles)
         logger.info(
-            "ArbitrageScanner inicializado: %d triángulos, %d símbolos",
+            "ArbitrageScanner initialized: %d triangles, %d symbols",
             len(triangles),
             unique_symbols,
         )
 
     async def on_book_update(self, symbol: str):
-        """Callback invocado cuando se actualiza un Order Book.
+        """Callback invoked when an Order Book is updated.
 
-        Solo evalúa los triángulos que incluyen el símbolo actualizado.
+        Only evaluates the triangles that include the updated symbol.
 
         Args:
-            symbol: Símbolo cuyo Order Book se actualizó.
+            symbol: Symbol whose Order Book was updated.
         """
         affected = self._symbol_to_triangles.get(symbol, [])
 
@@ -239,16 +239,16 @@ class ArbitrageScanner:
                         if asyncio.iscoroutine(result):
                             await result
                     except Exception as e:
-                        logger.error("Error en callback de oportunidad: %s", e)
+                        logger.error("Error in opportunity callback: %s", e)
 
-        # Stats periódicas
+        # Periodic stats
         now = time.monotonic()
         if now - self._last_stats >= 60.0:
             elapsed = now - self._last_stats
             eval_rate = self._eval_count / elapsed
             logger.info(
-                "Scanner stats: %d evaluaciones (%.0f/s), "
-                "%d oportunidades detectadas en último minuto",
+                "Scanner stats: %d evaluations (%.0f/s), "
+                "%d opportunities detected in last minute",
                 self._eval_count,
                 eval_rate,
                 self._opportunity_count,
@@ -258,5 +258,5 @@ class ArbitrageScanner:
             self._last_stats = now
 
 
-# Necesario para el await en on_book_update
+# Required for await in on_book_update
 import asyncio
